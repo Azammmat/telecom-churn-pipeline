@@ -1,0 +1,62 @@
+name: telecom-churn
+
+services:
+  pipeline:
+    build: .
+    image: telecom-churn-pipeline:local
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: telecom
+      PGUSER: telecom
+      PGPASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+    volumes:
+      - type: bind
+        source: "${DATASET_PATH:-./data/out.zip}"
+        target: /app/data/out.zip
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./artifacts/docker
+        target: /app/artifacts
+
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: telecom
+      POSTGRES_USER: telecom
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+      GRAFANA_DB_PASSWORD: "${GRAFANA_DB_PASSWORD:?Set GRAFANA_DB_PASSWORD in .env}"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/init-grafana.sql:/docker-entrypoint-initdb.d/10-grafana.sql:ro
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U telecom -d telecom" ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  bi:
+    image: grafana/grafana:12.4.12
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}"
+      GRAFANA_DB_PASSWORD: "${GRAFANA_DB_PASSWORD:?Set GRAFANA_DB_PASSWORD in .env}"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+
+volumes:
+    postgres_data:
+    grafana_data:

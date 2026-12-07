@@ -103,6 +103,27 @@ def save_artifacts(output, table, model, metrics, quality):
         temporary.unlink(missing_ok=True)
 
 
+def save_to_postgres(cutoff, metrics, quality):
+    import psycopg
+    from psycopg.types.json import Jsonb
+
+    with psycopg.connect(connect_timeout=10) as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS pipeline_results (
+                cutoff DATE PRIMARY KEY,
+                metrics JSONB NOT NULL,
+                data_quality JSONB NOT NULL
+            )
+        """)
+        conn.execute("""
+            INSERT INTO pipeline_results (cutoff, metrics, data_quality)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (cutoff) DO UPDATE SET
+                metrics = EXCLUDED.metrics,
+                data_quality = EXCLUDED.data_quality
+        """, (cutoff, Jsonb(metrics), Jsonb(quality)))
+
+
 def run_pipeline(config_path, archive_override=None, output_override=None):
     config = json.loads(config_path.read_text(encoding="utf-8"))
     logging.basicConfig(**config["logging"])
@@ -145,6 +166,9 @@ def run_pipeline(config_path, archive_override=None, output_override=None):
     LOGGER.info("Selected %s. Test AP: %.4f, ROC-AUC: %.4f", winner, test["average_precision"], test["roc_auc"])
     save_artifacts(output, table, final_model, metrics, quality)
     LOGGER.info("Published results to %s", output)
+    if os.getenv("PGHOST"):
+        save_to_postgres(config["data"]["cutoff"], metrics, quality)
+        LOGGER.info("Saved pipeline results to PostgreSQL")
 
 
 def main():
