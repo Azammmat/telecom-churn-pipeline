@@ -1,54 +1,52 @@
 # Архитектура конвейера прогнозирования оттока
 
-`pipeline.py` запускает конвейер по настройкам из `config.json`. По умолчанию он читает `data/out.zip` и сохраняет модель, метрики и таблицу признаков в `artifacts/result.zip`. Входной архив можно указать через `--archive`.
+Конвейер строит одну строку признаков на абонента, сравнивает две модели и сохраняет победителя в `model.joblib`. Дата прогноза, окна наблюдения и параметры обучения заданы в [config.json](config.json).
+
+## От событий до сохранённой модели
 
 ```mermaid
-flowchart TB
-    config["config.json<br/>Пути, окна дат, разбиение и параметры моделей"]
-
-    subgraph inputs["Исходные данные внутри out.zip"]
-        cdr["out/raw/cdr/dt=…/cdr.csv<br/>Суточные записи об использовании услуг"]
-        passport["out/reference/passport.json<br/>Календарь набора"]
-        truth["out/reference/churn_truth.csv<br/>День ухода абонента"]
+flowchart TD
+    subgraph inputs["Источники в data/out.zip"]
+        cdr["Суточные события CDR"]
+        passport["passport.json · календарь"]
+        truth["churn_truth.csv · день ухода"]
     end
-
-    subgraph preparation["Подготовка данных · churn_data.py"]
-        clean["load_data<br/>Разбор дат, фильтрация и очистка CDR"]
-        aggregate["Агрегация событий по дням и абонентам"]
-        target["Разметка оттока<br/>и отбор абонентов на дату прогноза"]
-        features["Таблица признаков и метка<br/>Одна строка на абонента"]
-        clean --> aggregate --> features
-        target --> features
+    subgraph prep["Подготовка данных · churn_data.py"]
+        clean["Проверка дат, cutoff и дубликатов"]
+        agg["Агрегация CDR по абонентам"]
+        label["Отбор абонентов и расчёт метки"]
+        table["Витрина · 8 признаков и метка"]
+        quality["Статистика качества данных"]
     end
-
-    subgraph modeling["Обучение и оценка · pipeline.py"]
-        split["preprocess<br/>Стратифицированное разбиение 60 / 20 / 20"]
-        train["train_model<br/>Логистическая регрессия и случайный лес"]
-        select["evaluate<br/>Выбор по Average Precision на валидации"]
-        test["evaluate<br/>Итоговые метрики выбранной модели"]
-        split -->|Обучение| train
-        train --> select
-        split -->|Валидация| select
-        select --> test
-        split -->|Тест| test
-    end
-
-    save["save_artifacts<br/>Сборка и публикация архива"]
-    result["artifacts/result.zip"]
-
     cdr --> clean
     passport --> clean
-    passport --> target
-    truth --> target
-    config -.-> clean
-    config -.-> split
-    config -.-> train
-    features --> split
-    features -->|Таблица признаков| save
-    clean -->|Статистика загрузки| save
-    test -->|Выбранная модель и метрики| save
-    save --> result
+    passport --> label
+    truth --> label
+    clean --> agg --> table
+    label --> table
+    clean --> quality
+    label --> quality
+    subgraph ml["Обучение и оценка · pipeline.py"]
+        split["Стратифицированное разбиение"]
+        train["Обучение двух моделей"]
+        select["Выбор по Average Precision"]
+        test["Оценка победителя"]
+    end
+    table --> split
+    split -->|train 60%| train
+    train --> select
+    split -->|validation 20%| select
+    select --> test
+    split -->|test 20%| test
+    save["save_artifacts · публикация result.zip"]
+    table --> save
+    quality --> save
+    select -->|Модель и метрики валидации| save
+    test -->|Тестовые метрики| save
+    save --> model["model.joblib внутри result.zip"]
 ```
+
+Логистическая регрессия и случайный лес обучаются на одной тренировочной выборке. После сравнения на валидации конвейер оценивает уже обученного победителя на отложенном тесте и сохраняет этот же объект модели.
 
 ## Граница между историей и прогнозом
 
@@ -58,7 +56,7 @@ flowchart TB
 
 ## Хранение результатов
 
-| Файл внутри `artifacts/result.zip` | Содержимое |
+| Файл внутри `result.zip` | Содержимое |
 | --- | --- |
 | `features.parquet` | Ключ абонента, признаки и метка оттока. |
 | `model.joblib` | Выбранная модель. Для логистической регрессии в объект входит масштабирование, обученное на тренировочной выборке. |
@@ -66,4 +64,22 @@ flowchart TB
 | `data_quality.json` | Границы периодов, пропущенные и нечитаемые дни, счётчики обработки CDR и отбора абонентов. |
 
 Промежуточные таблицы хранятся в памяти. Готовый архив сначала записывается во временный файл в каталоге результатов, затем одним действием заменяет `result.zip`. Повторный запуск пишет по тому же пути. При ошибке до замены предыдущий архив остаётся доступен.
- 
+
+При локальном запуске путь по умолчанию — `artifacts/result.zip`. В Docker каталог результатов смонтирован на хост в `artifacts/docker/`, поэтому архив доступен как `artifacts/docker/result.zip`.
+
+## Публикация результатов в Docker Compose
+
+```mermaid
+flowchart TD
+    input["data/out.zip на хосте"] -->|Только чтение| pipeline["pipeline · Python"]
+    pipeline -->|Артефакты обучения| zip["artifacts/docker/result.zip"]
+    pipeline -->|Метрики и статистика качества| db["db · PostgreSQL · pipeline_results"]
+    db -->|Чтение под grafana_reader| bi["bi · Grafana · Telecom Churn"]
+    panel["Конфигурация источника и дашборда из Git"] --> bi
+    zip -.->|Извлечение витрины вручную| parquet["data/features.parquet"]
+    parquet -.->|dvc add и dvc push| drive["Google Drive · версии витрины"]
+```
+
+После публикации архива `save_to_postgres` записывает метрики и статистику качества в поля `metrics` и `data_quality` таблицы `public.pipeline_results`. Первичный ключ — дата среза `cutoff`. Повторный запуск обновляет строку для той же даты. Grafana читает последний срез и показывает тестовую Average Precision, сравнение моделей на валидации и счётчики обработки CDR. Настройки сервисов приведены в [docker-compose.yml](docker-compose.yml).
+
+Пунктиром показан отдельный шаг версионирования. DVC хранит указатель на витрину в [data/features.parquet.dvc](data/features.parquet.dvc). При каждом push в GitHub [workflow CI](.github/workflows/ci.yml) проверяет код через pytest и после успешных тестов собирает Docker-образ.
