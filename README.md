@@ -17,22 +17,53 @@ python -m tdg --level S --out ./out --seed 20260827
 
 Упакуйте созданную папку `out` в `data/out.zip`, сохранив `out/` на верхнем уровне архива. Конвейер читает внутри неё суточные события `out/raw/cdr/`, паспорт набора `out/reference/passport.json` и разметку оттока `out/reference/churn_truth.csv`.
 
-## Запуск через Docker
+## Запуск через Docker Compose
 
-Запустите Docker Desktop. Из корня репозитория выполните:
-
-```powershell
-docker compose run --rm --build pipeline
-```
-
-Compose соберёт образ и установит зависимости из `requirements.txt`. Для архива в другой папке задайте абсолютный путь в PowerShell и повторите команду:
+Установите Git и Docker с Compose. На Windows запустите Docker Desktop. В PowerShell клонируйте проект:
 
 ```powershell
-$env:DATASET_PATH = "C:\путь\к\out.zip"
-docker compose run --rm --build pipeline
+git clone https://github.com/Azammmat/telecom-churn-pipeline.git
+cd telecom-churn-pipeline
 ```
 
-Чтобы снова использовать `data/out.zip` в этом окне PowerShell, выполните `$env:DATASET_PATH = $null`.
+Поместите исходный архив в `data/out.zip`. Если он хранится в другой папке, укажите путь командой `$env:DATASET_PATH = "C:\путь\к\out.zip"`. Рядом с `docker-compose.yml` создайте файл `.env` и замените каждое значение в примере своим паролем. Git игнорирует этот файл.
+
+```dotenv
+POSTGRES_PASSWORD=your_pipeline_db_password
+GRAFANA_ADMIN_PASSWORD=your_grafana_login_password
+GRAFANA_DB_PASSWORD=your_grafana_reader_password
+```
+
+Запустите все три сервиса из корня проекта:
+
+```powershell
+docker compose up --build
+```
+
+| Сервис | Назначение |
+| --- | --- |
+| `pipeline` | Обучает модели, формирует архив результатов и записывает метрики и статистику качества в PostgreSQL. |
+| `db` | Хранит результаты в таблице `public.pipeline_results` базы `telecom`. Повторный запуск обновляет строку для той же даты среза. |
+| `bi` | Загружает дашборд Grafana из репозитория и читает таблицу результатов от имени `grafana_reader`. |
+
+Дождитесь сообщения `Saved pipeline results to PostgreSQL`. Во втором терминале проверьте состояние командой `docker compose ps -a`. При успешном прогоне `pipeline` завершается с кодом 0, PostgreSQL имеет статус `healthy`, а Grafana продолжает работать.
+
+Откройте [дашборд Telecom Churn](http://localhost:3000/d/advmq9z/telecom-churn). Для входа используйте логин `admin` и значение `GRAFANA_ADMIN_PASSWORD`. Дашборд показывает тестовую Average Precision, сравнение моделей на валидации и счётчики качества CDR. Параметры сервисов описаны в [docker-compose.yml](docker-compose.yml).
+
+Для завершения нажмите Ctrl+C в терминале с Compose. PostgreSQL и Grafana сохраняют данные в именованных томах.
+
+## Получение готовой витрины через DVC
+
+Для анализа уже построенной витрины скачайте `data/features.parquet` с Google Диска. Версия зафиксирована в [файле DVC](data/features.parquet.dvc). Для полного запуска пайплайна требуется исходный архив TDG из раздела «Входные данные».
+
+В окружении Python установите DVC командой `python -m pip install dvc dvc-gdrive`. Если используете собственный OAuth-клиент, сохраните его параметры локально:
+
+```powershell
+python -m dvc remote modify --local gdrive gdrive_client_id "YOUR_CLIENT_ID"
+python -m dvc remote modify --local gdrive gdrive_client_secret "YOUR_CLIENT_SECRET"
+```
+
+Выполните `python -m dvc pull data/features.parquet.dvc`. При первом входе выберите аккаунт Google с доступом к папке хранилища.
 
 ## Запуск через Python
 
@@ -73,10 +104,14 @@ python -m venv .venv
 | Случайный лес | 0,6474 | **0,1082** |
 
 По Average Precision на валидации выбран случайный лес. На тестовой выборке он получил **ROC-AUC 0,6562** и **Average Precision 0,1068**.
-## Проверка
+
+## Тесты и GitHub Actions
 
 Автоматический тест создаёт небольшой синтетический набор и проверяет разбор дат, обработку дубликатов и границу между признаками и прогнозом. Запустите его после установки зависимостей.
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m pip install pytest
+.\.venv\Scripts\python.exe -m pytest -q tests/
 ```
+
+При каждом push [GitHub Actions](.github/workflows/ci.yml) запускает тесты на Python 3.12. После успешных тестов workflow собирает Docker-образ пайплайна с тегом по SHA коммита.
