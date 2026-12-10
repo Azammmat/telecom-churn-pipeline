@@ -103,7 +103,13 @@ def save_artifacts(output, table, model, metrics, quality):
         temporary.unlink(missing_ok=True)
 
 
-def save_to_postgres(cutoff, metrics, quality):
+def subscriber_scores(model, table):
+    scores = table[["subscriber_key", "days_since_last_event", "recent_event_count"]].copy()
+    scores["risk_score"] = model.predict_proba(table[list(FEATURE_COLUMNS)])[:, 1]
+    return scores
+
+
+def save_to_postgres(cutoff, metrics, quality, scores):
     import psycopg
     from psycopg.types.json import Jsonb
 
@@ -122,6 +128,32 @@ def save_to_postgres(cutoff, metrics, quality):
                 metrics = EXCLUDED.metrics,
                 data_quality = EXCLUDED.data_quality
         """, (cutoff, Jsonb(metrics), Jsonb(quality)))
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS public.subscriber_scores (
+                cutoff date NOT NULL REFERENCES public.pipeline_results(cutoff),
+                subscriber_key text NOT NULL,
+                days_since_last_event integer NOT NULL,
+                recent_event_count bigint NOT NULL,
+                risk_score double precision NOT NULL CHECK (risk_score BETWEEN 0 AND 1),
+                PRIMARY KEY (cutoff, subscriber_key)
+            )
+        """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS subscriber_scores_ranking_idx
+            ON public.subscriber_scores (cutoff, risk_score DESC, subscriber_key)
+        """)
+        conn.execute("DELETE FROM public.subscriber_scores WHERE cutoff = %s", (cutoff,))
+        with conn.cursor() as cursor:
+            with cursor.copy("""
+                COPY public.subscriber_scores
+                    (cutoff, subscriber_key, days_since_last_event, recent_event_count, risk_score)
+                FROM STDIN
+            """) as copy:
+                for key, days, events, risk in scores.itertuples(index=False, name=None):
+                    copy.write_row((cutoff, key, days, events, risk))
+        # Existing Compose volumes do not run the database init script again.
+        if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = 'grafana_reader'").fetchone():
+            conn.execute("GRANT SELECT ON public.subscriber_scores TO grafana_reader")
 
 
 def run_pipeline(config_path, archive_override=None, output_override=None):
@@ -167,7 +199,8 @@ def run_pipeline(config_path, archive_override=None, output_override=None):
     save_artifacts(output, table, final_model, metrics, quality)
     LOGGER.info("Published results to %s", output)
     if os.getenv("PGHOST"):
-        save_to_postgres(config["data"]["cutoff"], metrics, quality)
+        scores = subscriber_scores(final_model, table)
+        save_to_postgres(config["data"]["cutoff"], metrics, quality, scores)
         LOGGER.info("Saved pipeline results to PostgreSQL")
 
 

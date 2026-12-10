@@ -73,13 +73,13 @@ flowchart TD
 flowchart TD
     input["data/out.zip на хосте"] -->|Только чтение| pipeline["pipeline · Python"]
     pipeline -->|Артефакты обучения| zip["artifacts/docker/result.zip"]
-    pipeline -->|Метрики и статистика качества| db["db · PostgreSQL · pipeline_results"]
+    pipeline -->|Баллы, метрики и статистика качества| db["db · PostgreSQL"]
     db -->|Чтение под grafana_reader| bi["bi · Grafana · Telecom Churn"]
     panel["Конфигурация источника и дашборда из Git"] --> bi
     zip -.->|Извлечение витрины вручную| parquet["data/features.parquet"]
     parquet -.->|dvc add и dvc push| drive["Google Drive · версии витрины"]
 ```
 
-После публикации архива `save_to_postgres` записывает метрики и статистику качества в поля `metrics` и `data_quality` таблицы `public.pipeline_results`. Первичный ключ — дата среза `cutoff`. Повторный запуск обновляет строку для той же даты. Grafana читает последний срез и показывает тестовую Average Precision, сравнение моделей на валидации и счётчики обработки CDR. Настройки сервисов приведены в [docker-compose.yml](docker-compose.yml).
+После публикации архива `save_to_postgres` записывает метрики и статистику качества в поля `metrics` и `data_quality` таблицы `public.pipeline_results`. Первичный ключ — дата среза `cutoff`. Повторный запуск обновляет строку для той же даты. В той же транзакции конвейер обновляет таблицу `public.subscriber_scores` за этот срез. Она хранит ключ абонента, риск-балл выбранной модели и два признака активности. Grafana читает последний срез и показывает рейтинг абонентов, распределение риск-баллов, тестовую Average Precision, сравнение моделей на валидации и счётчики обработки CDR. Настройки сервисов приведены в [docker-compose.yml](docker-compose.yml).
 
 Пунктиром показан отдельный шаг версионирования. DVC хранит указатель на витрину в [data/features.parquet.dvc](data/features.parquet.dvc). При каждом push в GitHub [workflow CI](.github/workflows/ci.yml) проверяет код через pytest и после успешных тестов собирает Docker-образ.
