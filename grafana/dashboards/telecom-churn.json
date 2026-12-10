@@ -21,304 +21,533 @@
   "links": [],
   "panels": [
     {
+      "id": 4,
+      "title": "Дата прогноза",
+      "type": "stat",
+      "description": "Последняя опубликованная дата среза.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "telecom-postgres"
       },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT to_char(cutoff, 'DD.MM.YYYY') AS \"Дата\" FROM public.pipeline_results ORDER BY cutoff DESC LIMIT 1",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "telecom-postgres"
+          }
+        }
+      ],
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "thresholds"
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        },
+        "graphMode": "none",
+        "colorMode": "value",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 5,
+      "title": "Абоненты с оценкой",
+      "type": "stat",
+      "description": "Число абонентов с рассчитанным риск-баллом на эту дату.",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "telecom-postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"Абоненты\" FROM public.subscriber_scores WHERE cutoff = (SELECT max(cutoff) FROM public.pipeline_results)",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "telecom-postgres"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
           },
+          "unit": "locale",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        },
+        "graphMode": "none",
+        "colorMode": "value",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 6,
+      "title": "Выбранная модель",
+      "type": "stat",
+      "description": "Модель с наибольшей Average Precision на валидации.",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "telecom-postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT CASE metrics->>'selected_model' WHEN 'random_forest' THEN 'Random Forest' WHEN 'logistic_regression' THEN 'Logistic Regression' ELSE metrics->>'selected_model' END AS model FROM public.pipeline_results ORDER BY cutoff DESC LIMIT 1",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "telecom-postgres"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        },
+        "graphMode": "none",
+        "colorMode": "value",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 1,
+      "title": "Average Precision · тест",
+      "type": "stat",
+      "description": "Качество ранжирования на отложенной тестовой выборке.",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "telecom-postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT (metrics->'test'->>'average_precision')::float8 AS ap FROM public.pipeline_results ORDER BY cutoff DESC LIMIT 1",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "telecom-postgres"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "teal"
+          },
+          "decimals": 4
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        },
+        "graphMode": "none",
+        "colorMode": "value",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 7,
+      "title": "Приоритет контакта · топ-$top_n",
+      "type": "table",
+      "description": "Абоненты последнего среза по убыванию риск-балла (0–1). Это оценка модели для ранжирования, без калибровки вероятности. При равенстве баллов порядок определяется по ключу абонента. Недавнее окно задаётся recent_days (по умолчанию 30 дней).",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 15,
+        "h": 10
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "telecom-postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT row_number() OVER (ORDER BY risk_score DESC, subscriber_key) AS \"Место\",\n       subscriber_key AS \"Абонент\", risk_score AS \"Риск-балл\",\n       days_since_last_event AS \"Дней без событий\", recent_event_count AS \"Событий за недавнее окно\"\nFROM public.subscriber_scores\nWHERE cutoff = (SELECT max(cutoff) FROM public.pipeline_results)\nORDER BY risk_score DESC, subscriber_key\nLIMIT (CASE ${top_n:sqlstring} WHEN '25' THEN 25 WHEN '50' THEN 50 WHEN '100' THEN 100 ELSE 10 END)",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "telecom-postgres"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
           "custom": {
             "align": "auto",
             "cellOptions": {
               "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Место"
             },
-            "footer": {
-              "reducers": []
-            },
-            "inspect": false
-          },
-          "decimals": 0,
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
+            "properties": [
               {
-                "color": "green",
-                "value": 0
-              },
-              {
-                "color": "red",
-                "value": 80
+                "id": "custom.width",
+                "value": 75
               }
             ]
           },
-          "unit": "locale"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 0
-      },
-      "id": 3,
-      "options": {
-        "cellHeight": "sm",
-        "showHeader": true,
-        "sortBy": [
           {
-            "desc": true,
-            "displayName": "Rows"
+            "matcher": {
+              "id": "byName",
+              "options": "Риск-балл"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 4
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic"
+                }
+              }
+            ]
           }
         ]
       },
-      "pluginVersion": "12.4.12",
-      "targets": [
-        {
-          "dataset": "telecom",
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "WITH latest AS (\r\n    SELECT data_quality\r\n    FROM public.pipeline_results\r\n    ORDER BY cutoff DESC\r\n    LIMIT 1\r\n)\r\nSELECT\r\n    c.label AS \"CDR category\",\r\n    (latest.data_quality ->> c.field)::bigint AS \"Rows\"\r\nFROM latest\r\nCROSS JOIN (\r\n    VALUES\r\n        (1, 'Total read',                   'rows_read'),\r\n        (2, 'Accepted',                     'accepted_rows'),\r\n        (3, 'Invalid',                      'invalid_rows'),\r\n        (4, 'Duplicates',                   'duplicate_rows'),\r\n        (5, 'Received at or after cutoff',  'received_at_or_after_cutoff')\r\n) AS c(position, label, field)\r\nORDER BY c.position;\r\n",
-          "refId": "A",
-          "sql": {
-            "columns": [
-              {
-                "parameters": [],
-                "type": "function"
-              }
-            ],
-            "groupBy": [
-              {
-                "property": {
-                  "type": "string"
-                },
-                "type": "groupBy"
-              }
-            ],
-            "limit": 50
-          }
-        }
-      ],
-      "title": "CDR data quality",
-      "type": "table"
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
     },
     {
+      "id": 8,
+      "title": "Распределение риск-баллов",
+      "type": "barchart",
+      "description": "Все абоненты последнего среза. Сумма пяти групп равна числу абонентов с оценкой.",
+      "gridPos": {
+        "x": 15,
+        "y": 4,
+        "w": 9,
+        "h": 10
+      },
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "telecom-postgres"
       },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "custom": {
-            "axisBorderShow": false,
-            "axisCenteredZero": false,
-            "axisColorMode": "text",
-            "axisLabel": "",
-            "axisPlacement": "auto",
-            "fillOpacity": 80,
-            "gradientMode": "none",
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            },
-            "lineWidth": 1,
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "decimals": 4,
-          "mappings": [],
-          "min": 0,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": 0
-              },
-              {
-                "color": "red",
-                "value": 80
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 8
-      },
-      "id": 2,
-      "options": {
-        "barRadius": 0,
-        "barWidth": 0.97,
-        "fullHighlight": false,
-        "groupWidth": 0.7,
-        "legend": {
-          "calcs": [],
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "orientation": "auto",
-        "showValue": "always",
-        "stacking": "none",
-        "tooltip": {
-          "hideZeros": false,
-          "mode": "single",
-          "sort": "none"
-        },
-        "xTickLabelRotation": 0,
-        "xTickLabelSpacing": 0
-      },
-      "pluginVersion": "12.4.12",
       "targets": [
         {
-          "dataset": "telecom",
+          "refId": "A",
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH latest AS (\r\n    SELECT metrics\r\n    FROM public.pipeline_results\r\n    ORDER BY cutoff DESC\r\n    LIMIT 1\r\n)\r\nSELECT\r\n    model.key AS \"Model\",\r\n    (model.value->>'average_precision')::double precision AS \"Validation AP\"\r\nFROM latest\r\nCROSS JOIN LATERAL jsonb_each(latest.metrics->'validation') AS model\r\nORDER BY \"Validation AP\" DESC;\r\n",
-          "refId": "A",
-          "sql": {
-            "columns": [
-              {
-                "parameters": [],
-                "type": "function"
-              }
-            ],
-            "groupBy": [
-              {
-                "property": {
-                  "type": "string"
-                },
-                "type": "groupBy"
-              }
-            ],
-            "limit": 50
-          }
-        }
-      ],
-      "title": "Validation AP by model",
-      "type": "barchart"
-    },
-    {
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "telecom-postgres"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "decimals": 4,
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": 0
-              },
-              {
-                "color": "red",
-                "value": 80
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 16
-      },
-      "id": 1,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "percentChangeColorMode": "standard",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "showPercentChange": false,
-        "textMode": "auto",
-        "wideLayout": true
-      },
-      "pluginVersion": "12.4.12",
-      "targets": [
-        {
-          "dataset": "telecom",
+          "rawSql": "WITH bins AS (\n  SELECT LEAST(floor(risk_score * 5)::int, 4) AS bucket, count(*) AS n\n  FROM public.subscriber_scores WHERE cutoff = (SELECT max(cutoff) FROM public.pipeline_results) GROUP BY 1\n)\nSELECT (ARRAY['0,0 – <0,2','0,2 – <0,4','0,4 – <0,6','0,6 – <0,8','0,8 – 1,0'])[b+1] AS \"Балл\",\n       COALESCE(n, 0) AS \"Абоненты\"\nFROM generate_series(0,4) AS buckets(b)\nLEFT JOIN bins ON bucket=b ORDER BY b",
           "datasource": {
             "type": "grafana-postgresql-datasource",
             "uid": "telecom-postgres"
-          },
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT\r\n    (metrics->'test'->>'average_precision')::double precision AS \"Test AP\"\r\nFROM public.pipeline_results\r\nORDER BY cutoff DESC\r\nLIMIT 1;\r\n",
-          "refId": "A",
-          "sql": {
-            "columns": [
-              {
-                "parameters": [],
-                "type": "function"
-              }
-            ],
-            "groupBy": [
-              {
-                "property": {
-                  "type": "string"
-                },
-                "type": "groupBy"
-              }
-            ],
-            "limit": 50
           }
         }
       ],
-      "title": "Test Average Precision",
-      "type": "stat"
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "showValue": "always",
+        "barWidth": 0.78,
+        "groupWidth": 0.7,
+        "stacking": "none",
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "Сравнение моделей · AP на валидации",
+      "type": "barchart",
+      "description": "Обе модели оцениваются на одной валидационной выборке.",
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "telecom-postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT CASE model.key WHEN 'random_forest' THEN 'Random Forest' WHEN 'logistic_regression' THEN 'Logistic Regression' ELSE model.key END AS \"Модель\",\n       (model.value->>'average_precision')::float8 AS \"Average Precision\"\nFROM (SELECT metrics FROM public.pipeline_results ORDER BY cutoff DESC LIMIT 1) r\nCROSS JOIN LATERAL jsonb_each(r.metrics->'validation') AS model\nORDER BY \"Average Precision\" DESC",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "telecom-postgres"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 4,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "teal"
+          },
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "showValue": "always",
+        "barWidth": 0.78,
+        "groupWidth": 0.7,
+        "stacking": "none",
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Качество исходных CDR",
+      "type": "table",
+      "description": "Баланс прочитанных записей и причины исключения.",
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "telecom-postgres"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT c.label AS \"Категория\", (r.data_quality->>c.field)::bigint AS \"Записи\"\nFROM (SELECT data_quality FROM public.pipeline_results ORDER BY cutoff DESC LIMIT 1) r\nCROSS JOIN (VALUES (1,'Прочитано','rows_read'),(2,'Принято','accepted_rows'),\n (3,'Некорректные','invalid_rows'),(4,'Дубликаты','duplicate_rows'),\n (5,'Поступили после среза или на границе','received_at_or_after_cutoff')) c(pos,label,field)\nORDER BY c.pos",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "telecom-postgres"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Записи"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "locale"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.align",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
     }
   ],
   "preload": false,
   "schemaVersion": 42,
-  "tags": [],
+  "tags": [
+    "telecom",
+    "churn"
+  ],
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "top_n",
+        "label": "Абонентов в рейтинге",
+        "type": "custom",
+        "query": "10,25,50,100",
+        "current": {
+          "text": "10",
+          "value": "10"
+        },
+        "options": [
+          {
+            "text": "10",
+            "value": "10",
+            "selected": true
+          },
+          {
+            "text": "25",
+            "value": "25",
+            "selected": false
+          },
+          {
+            "text": "50",
+            "value": "50",
+            "selected": false
+          },
+          {
+            "text": "100",
+            "value": "100",
+            "selected": false
+          }
+        ],
+        "multi": false,
+        "includeAll": false,
+        "skipUrlSync": false,
+        "hide": 0
+      }
+    ]
   },
   "time": {
     "from": "now-6h",
     "to": "now"
   },
-  "timepicker": {},
+  "timepicker": {
+    "hidden": true
+  },
   "timezone": "browser",
   "title": "Telecom Churn",
   "uid": "advmq9z",
-  "version": 3,
-  "weekStart": ""
+  "version": 4,
+  "weekStart": "",
+  "description": "Мониторинг прогноза оттока по последнему срезу. Рейтинг охватывает всех абонентов с доступными признаками, метрики качества модели рассчитаны на отдельных выборках."
 }
