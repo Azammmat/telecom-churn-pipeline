@@ -1,0 +1,24 @@
+services:
+  demo-data:
+    image: python:3.12-slim-bookworm
+    command: ["python", "/demo/generate.py", "--config", "/demo/config.json", "--output", "/demo-data/out.zip"]
+    network_mode: none
+    volumes:
+      - ./demo/generate.py:/demo/generate.py:ro
+      - ./config.json:/demo/config.json:ro
+      - demo_data:/demo-data
+
+  pipeline:
+    depends_on:
+      demo-data:
+        condition: service_completed_successfully
+    volumes: !override
+      - demo_data:/app/data:ro
+      - ./artifacts/demo:/app/artifacts
+
+  bi:
+    ports: !override
+      - "127.0.0.1:${DEMO_GRAFANA_PORT:-3001}:3000"
+
+volumes:
+  demo_data:
